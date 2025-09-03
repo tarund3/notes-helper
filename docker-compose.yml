@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  # Backend API service
+  backend:
+    build:
+      context: .
+      target: production
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONPATH=/app
+      - DEVELOPMENT=false
+    volumes:
+      - ./backend/data:/app/backend/data
+      - ./config.yaml:/app/config.yaml
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Frontend Streamlit service
+  frontend:
+    build:
+      context: .
+      target: production
+    ports:
+      - "8501:8501"
+    environment:
+      - PYTHONPATH=/app
+      - DEVELOPMENT=false
+    volumes:
+      - ./frontend:/app/frontend
+      - ./config.yaml:/app/config.yaml
+    command: ["streamlit", "run", "frontend/streamlit_app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # Redis for future job queue (optional)
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    profiles:
+      - queue
+
+  # MinIO for local S3-compatible storage (optional)
+  minio:
+    image: minio/minio:latest
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      - MINIO_ROOT_USER=minioadmin
+      - MINIO_ROOT_PASSWORD=minioadmin
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    profiles:
+      - storage
+
+volumes:
+  redis_data:
+  minio_data:
+
+# Development override
+# Use: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up

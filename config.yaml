@@ -1,0 +1,126 @@
+# Lecture Note Synthesizer Configuration
+# This file contains all configurable parameters for the system
+
+# Model Configuration
+models:
+  # Whisper model for audio transcription
+  whisper:
+    size: "small" # tiny, base, small, medium, large
+    compute_type: "int8" # int8, float16, float32
+    device: "auto" # auto, cpu, cuda
+
+  # Embedding model for text vectorization
+  embedding:
+    name: "all-MiniLM-L6-v2" # all-MiniLM-L6-v2, all-mpnet-base-v2, nomic-embed-text
+    normalize: true
+    batch_size: 32
+
+  # FAISS index configuration
+  faiss:
+    index_type: "flat" # flat, ivf, hnsw
+    nlist: 100 # for IVF index
+
+# Text Processing Configuration
+text_processing:
+  # Chunking parameters
+  chunking:
+    max_tokens: 1500
+    overlap_tokens: 200
+    min_chunk_tokens: 100
+    strategy: "token_based" # token_based, semantic_boundaries
+
+  # RAG parameters
+  rag:
+    retrieval_k: 5 # number of chunks to retrieve
+    max_context_length: 4000
+
+# File Storage Configuration
+storage:
+  # Directory paths
+  upload_dir: "backend/data/raw"
+  processed_dir: "backend/data/processed"
+  index_dir: "backend/data/index"
+
+  # File retention
+  cleanup_after_days: 30
+  max_file_size_mb: 500
+
+# API Configuration
+api:
+  host: "0.0.0.0"
+  port: 8000
+  debug: false
+  cors_origins: ["*"] # Configure appropriately for production
+
+# Frontend Configuration
+frontend:
+  port: 8501
+  theme: "light" # light, dark
+
+# LLM Configuration
+llm:
+  # Provider settings (uncomment and configure as needed)
+  # openai:
+  #   api_key: "${OPENAI_API_KEY}"
+  #   model: "gpt-4"
+  #   temperature: 0.7
+
+  # anthropic:
+  #   api_key: "${ANTHROPIC_API_KEY}"
+  #   model: "claude-3-sonnet"
+  #   temperature: 0.7
+
+  # Mock LLM for development
+  mock: true
+
+# Processing Configuration
+processing:
+  # Batch processing
+  max_chunks_per_batch: 10
+
+  # Flashcard generation
+  flashcards:
+    max_cards: 20
+    min_cards: 10
+
+  # Note summarization
+  notes:
+    max_sections: 10
+    min_sections: 2
+
+# Logging Configuration
+logging:
+  level: "INFO" # DEBUG, INFO, WARNING, ERROR
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file: "logs/lecture_notes.log"
+
+# Teaching Assistant Agent Configuration
+agent:
+  # Spaced repetition settings
+  scheduler:
+    request_retention: 0.9 # Target retention rate
+    maximum_interval: 36500 # Maximum interval in days
+    cold_start_max_cards: 20 # Max new cards per day for new users
+
+  # Review session settings
+  session:
+    max_cards_per_session: 20
+    default_session_size: 10
+
+  # Notification settings
+  notifications:
+    enabled: true
+    email_enabled: false # Requires SMTP configuration
+    in_app_enabled: true
+
+# Development Configuration
+development:
+  # Enable debug mode
+  debug: false
+
+  # Skip heavy operations for testing
+  skip_embeddings: false
+  skip_indexing: false
+
+  # Use smaller models for faster testing
+  use_fast_models: false

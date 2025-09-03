@@ -1,0 +1,40 @@
+# Core dependencies for Lecture Note Synthesizer
+fastapi==0.104.1
+uvicorn==0.24.0
+python-multipart==0.0.6
+
+# Audio processing and transcription
+faster-whisper==0.10.0
+librosa==0.10.1
+soundfile==0.12.1
+
+# Text processing and embeddings
+sentence-transformers==2.2.2
+transformers==4.35.2
+tokenizers==0.15.0
+
+# Vector search and indexing
+faiss-cpu==1.9.0
+numpy==1.24.3
+
+# Data handling
+pandas==2.1.3
+pyarrow==14.0.1
+
+# LLM integration
+openai==1.3.7
+anthropic==0.7.8
+
+# Web framework and utilities
+pydantic==2.5.0
+python-dotenv==1.0.0
+aiofiles==23.2.1
+
+# Development and testing
+pytest==7.4.3
+black==23.11.0
+flake8==6.1.0
+
+# Frontend
+streamlit==1.28.1
+requests==2.31.0

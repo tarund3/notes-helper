@@ -1,0 +1,252 @@
+Awesome pick. Here’s a tight, buildable plan for a **Lecture Note Synthesizer** you can vibe-code with GPT + Cursor. I’ll keep it scoped, opinionated, and ready to implement.
+
+# Architecture (MVP → Plus)
+
+**MVP flow**
+
+1. Record/Upload audio →
+2. Transcribe (segments with timestamps) →
+3. Chunk + embed →
+4. Vector store (FAISS) →
+5. Two routes:
+
+   * **Structured notes** (LLM composes outline + bullet notes + key quotes)
+   * **Q\&A** over the index (RAG)
+6. Optional: **Flashcards** (Anki CSV export)
+
+**“Plus” add-ons**
+
+* Speaker diarization for multi-speaker lectures
+* Slide OCR (if you have PDFs/images) and cross-linking with timestamps
+* Spaced repetition pipeline (Anki deck, FSRS-style scheduling)
+
+# Opinionated Stack (fast + local-friendly)
+
+* **Transcription**: `faster-whisper` (CPU works; GPU if available)
+* **Chunking**: semantic/text chunking \~1500–2000 tokens w/ overlap; or timestamp-aware merged segments
+* **Embeddings**: `sentence-transformers` (`all-MiniLM-L6-v2`) or `nomic-embed-text`
+* **Index**: `faiss-cpu` (IVF or flat for MVP)
+* **LLM**: pick one:
+
+  * Local: `llama.cpp` / `ollama` small model for privacy, or
+  * API: GPT for fast iteration (cheapest path to “works now”)
+* **Backend**: FastAPI (upload, transcribe, index, query, summarize, export)
+* **Frontend**: minimal React (or Streamlit if you want pure speed)
+* **Storage**: `sqlite` + `parquet` for transcripts/chunks/metadata
+
+# Directory Scaffold
+
+```
+lecture-notes/
+  backend/
+    app.py
+    core/
+      asr.py            # faster-whisper wrapper
+      chunking.py       # timestamp-aware + text chunkers
+      embeddings.py     # sentence-transformers
+      index.py          # FAISS build/query
+      rag.py            # retrieve + compose prompt
+      summarize.py      # structured notes prompt
+      flashcards.py     # extract Q/A + export CSV
+      schema.py         # Pydantic models
+    data/
+      raw/              # uploads
+      processed/        # transcripts, chunks
+      index/            # faiss + vectors.npy
+  frontend/
+    (react or streamlit)
+  scripts/
+    demo_pipeline.py
+  requirements.txt
+```
+
+# Core Contracts (keep it boring + sturdy)
+
+**TranscriptSegment**
+
+```python
+{
+  "start": 12.34, "end": 18.76, "text": "definition of gradient descent", "speaker": "S0"
+}
+```
+
+**Chunk**
+
+```python
+{
+  "chunk_id": "lec1_0007",
+  "ts_range": [120.2, 185.9],
+  "text": "...",
+  "tokens": 980,
+  "emb": [768-dim],
+  "metadata": {"lecture_id": "lec1", "topic_hint": "optimization"}
+}
+```
+
+**StructuredNotes (MVP)**
+
+```json
+{
+  "title": "Lecture 3 — Gradient Descent & Convergence",
+  "outline": [
+    {"h2":"Recap","bullets":["Definition of loss","Convex vs non-convex"]},
+    {"h2":"Gradient Descent","bullets":["Update rule","Learning rate trade-offs","Convergence intuition"],"quotes":[{"ts":"00:13:12","text":"..."}]},
+    {"h2":"Variants","bullets":["Momentum","Adam (intuition)"]}
+  ],
+  "key_terms":["gradient","learning rate","convergence"],
+  "references":[{"ts":"00:21:04","summary":"…"}]
+}
+```
+
+# Prompts (drop straight into Cursor)
+
+**Structured notes (map-reduce)**
+
+```
+SYSTEM: You write concise, well-structured lecture notes for students.
+USER: You are given transcript chunks with timestamps. 
+Return JSON with: title, outline (h2 + bullets), 3–5 key_terms, and short references with timestamps.
+Style: concise, factual, no fluff, no duplication. Keep quotes short.
+
+CHUNKS:
+{{chunk_texts_with_ts}}
+```
+
+**RAG Q\&A**
+
+```
+SYSTEM: You answer questions grounded ONLY in the provided context.
+If uncertain, say "I don't see this in the lecture."
+USER: Question: {{question}}
+CONTEXT (top-k retrieved, include timestamps):
+{{contexts}}
+Return:
+- direct answer (2–4 sentences)
+- "Where in lecture": list of [start→end] mm:ss links (from metadata)
+```
+
+**Flashcards (Cloze + Q/A)**
+
+```
+SYSTEM: Create compact study flashcards from lecture notes.
+Return CSV rows: ["type","front","back","source_ts"] where type ∈ {"qa","cloze"}.
+Aim for 10–20 high-signal cards. Avoid duplicates, avoid trivia.
+INPUT NOTES:
+{{structured_notes_json}}
+```
+
+# Minimal Code Nuggets (Python, FastAPI)
+
+**ASR (faster-whisper)**
+
+```python
+# backend/core/asr.py
+from faster_whisper import WhisperModel
+
+def transcribe(audio_path, model_size="small", vad=True):
+    model = WhisperModel(model_size, compute_type="int8")
+    segments, _ = model.transcribe(audio_path, vad_filter=vad)
+    out = []
+    for seg in segments:
+        out.append({"start": seg.start, "end": seg.end, "text": seg.text})
+    return out
+```
+
+**Embeddings + FAISS**
+
+```python
+# backend/core/embeddings.py
+from sentence_transformers import SentenceTransformer
+import numpy as np
+
+_model = SentenceTransformer("all-MiniLM-L6-v2")
+def encode(texts): return _model.encode(texts, normalize_embeddings=True)
+
+# backend/core/index.py
+import faiss, numpy as np
+
+def build_faiss(vecs: np.ndarray):
+    d = vecs.shape[1]
+    index = faiss.IndexFlatIP(d)
+    index.add(vecs.astype(np.float32))
+    return index
+
+def search(index, qvecs, k=5):
+    D, I = index.search(qvecs.astype(np.float32), k)
+    return D, I
+```
+
+**RAG retrieve → answer**
+
+```python
+# backend/core/rag.py
+def retrieve(question, index, emb_fn, chunks, k=5):
+    qv = emb_fn([question])
+    _, I = search(index, qv, k=k)
+    ctx = [chunks[i] for i in I[0]]
+    return ctx
+
+def compose_answer(ctx, question, llm_call):
+    context_blob = "\n\n".join([f"[{c['ts_range'][0]:.0f}-{c['ts_range'][1]:.0f}] {c['text']}" for c in ctx])
+    prompt = f"""SYSTEM: Grounded answers only.
+USER: Q: {question}
+
+CONTEXT:
+{context_blob}
+"""
+    return llm_call(prompt)
+```
+
+**Flashcards export (Anki CSV)**
+
+```python
+# backend/core/flashcards.py
+import csv
+
+def export_anki_csv(cards, path):
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["type","front","back","source_ts"])
+        for c in cards: w.writerow([c["type"], c["front"], c["back"], c.get("source_ts","")])
+```
+
+# Cursor/GPT “vibe coding” workflow (fast loop)
+
+* Start with **one end-to-end script** (`scripts/demo_pipeline.py`) that: transcribes → chunks → embeds → builds FAISS → makes **1** notes JSON → answers **1** test question → exports **1** CSV of flashcards.
+* Use Cursor to **inline-generate** functions from headings (e.g., “write chunking that merges segments until 1.5k tokens w/ 15% overlap”).
+* After the demo flow works, split into FastAPI endpoints:
+
+  * `POST /upload` → returns `lecture_id`
+  * `POST /transcribe?lecture_id=...`
+  * `POST /build_index?lecture_id=...`
+  * `POST /summarize?lecture_id=...`
+  * `POST /qa` (body: `lecture_id`, `question`)
+  * `GET /export/anki?lecture_id=...`
+
+# Evaluation (quick & useful)
+
+* **Transcription sanity**: WER on a 2–5 min clip (optional).
+* **Chunking quality**: random sample of 10 chunks—are they coherent and not cut mid-equation?
+* **Notes quality**: rubric (coverage, correctness, concision; 1–5 each).
+* **RAG grounding**: for 10 held-out questions, check if answer cites a timestamped chunk.
+
+# What actually gates speed
+
+* **Audio length** and ASR runtime (GPU helps, CPU is fine for typical lecture lengths).
+* **Whether you go local-LLM vs API** (API is faster to ship).
+* **Diarization/slide OCR** (skip for MVP, add later).
+* **UI polish** (a Streamlit MVP is dramatically faster than a bespoke React app).
+
+# A sensible build order
+
+1. **CLI demo** (single script, no UI).
+2. **Add RAG Q\&A** (k-NN retrieve + grounded prompt).
+3. **Structured notes** (map-reduce prompt; cache per lecture).
+4. **Flashcards export** (CSV).
+5. **Swap CLI → FastAPI** endpoints.
+6. **Thin UI** (Streamlit or minimal React).
+7. **Nice-to-haves** (diarization, slide OCR, Anki deck packaging).
+
+---
+
+If you want, I can generate the **FastAPI skeleton + one-shot CLI demo script** and a **requirements.txt** you can paste into a repo and run immediately.

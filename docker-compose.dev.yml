@@ -1,0 +1,33 @@
+version: '3.8'
+
+# Development override for docker-compose
+services:
+  backend:
+    build:
+      target: development
+    environment:
+      - PYTHONPATH=/app
+      - DEVELOPMENT=true
+      - DEBUG=true
+    volumes:
+      - .:/app
+      - /app/__pycache__
+    command: ["python", "backend/app.py", "--reload"]
+
+  frontend:
+    build:
+      target: development
+    environment:
+      - PYTHONPATH=/app
+      - DEVELOPMENT=true
+    volumes:
+      - .:/app
+    command: ["streamlit", "run", "frontend/streamlit_app.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.runOnSave=true"]
+
+  # Enable Redis for development
+  redis:
+    profiles: []
+
+  # Enable MinIO for development
+  minio:
+    profiles: []
