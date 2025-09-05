@@ -1,5 +1,13 @@
 # Lecture Note Synthesizer
 
+
+
+
+https://github.com/user-attachments/assets/7a360cb3-d42d-42a2-81fb-55e16d07fdc8
+
+
+
+
 An AI-powered system that transforms lecture recordings into structured notes, enables Q&A, and generates flashcards for studying.
 
 ## Features
